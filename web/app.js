@@ -1,7 +1,7 @@
 // Связывает чат, панели и 3D-окно.
 import { Editor } from './editor.js';
 import { SHAPES, FINISHES } from './shapes.js';
-import { SYSTEM, buildPrompt, CommandStream } from './ai.js';
+import { SYSTEM, buildPrompt, CommandStream, ThoughtFilter } from './ai.js';
 import { WEB, api, streamChat } from './transport.js';
 import { DEMOS } from './demos.js';
 
@@ -310,12 +310,65 @@ function target() {
 const say = (...kids) => { const b = el('div', { class: 'bot' }, ...kids); $('log').append(b); down(); return b; };
 const down = () => { const l = $('log'); l.scrollTop = l.scrollHeight; };
 
+/** Показывает сборку в 3D-окне: команды встают в очередь и выполняются по одной. */
+class Assembly {
+  constructor(signal) {
+    this.signal = signal; this.queue = []; this.steps = 0; this.thought = ''; this.t0 = Date.now(); this.last = '';
+    this.batch = ed.startBatch(); clearTimeout(Assembly.hide);
+    $('build').hidden = false; $('build').classList.remove('done'); $('buildSteps').replaceChildren(); $('buildThought').textContent = '';
+    signal.addEventListener('abort', () => this.wake?.());
+    this.tick = setInterval(() => this.title(), 500); this.title();
+    this.finished = this.loop();
+  }
+  get status() {
+    const s = Math.round((Date.now() - this.t0) / 1000);
+    return this.steps ? `Шаг ${this.steps}: ${this.last}` : this.thought ? `Модель обдумывает форму, ${s} с` : `Ожидание ответа, ${s} с`;
+  }
+  title() { $('buildNow').textContent = this.status; this.onstatus?.(this.status); }
+  think(text) {
+    this.thought += text || ' '; if (this.steps) return;
+    $('buildThought').replaceChildren(el('span', {}, this.thought.slice(-700).replace(/\*\*|^#+ /gm, '').replace(/\n{2,}/g, '\n').trim()));
+  }
+  add(cmd) { this.queue.push(cmd); this.wake?.(); }
+  close() { this.closed = true; this.wake?.(); return this.finished; }
+  pause(ms) { return new Promise(r => { this.wake = r; if (ms) setTimeout(r, ms); }).then(() => { this.wake = null; }); }
+  async loop() {
+    for (;;) {
+      if (this.signal.aborted) this.queue.length = 0;
+      if (!this.queue.length) { if (this.closed) break; await this.pause(); continue; }
+      if (!this.step(this.queue.shift())) continue;
+      // Чем длиннее очередь, тем быстрее идём. В скрытом окне не ждём вовсе.
+      if (!this.signal.aborted && !document.hidden) { const end = Date.now() + Math.max(110, Math.min(650, 12000 / (this.queue.length + 1))); while (Date.now() < end && !this.signal.aborted) await this.pause(end - Date.now()); }
+    }
+    clearInterval(this.tick);
+  }
+  step(cmd) {
+    let name = cmd.name;
+    if (cmd.op === 'delete' || cmd.op === 'remove') name = `Убрать: ${ed.find(cmd.id)?.name || ed.part(ed.owner(cmd.id)?.id, cmd.id)?.name || cmd.id}`;
+    const before = this.batch.added + this.batch.edited;
+    try { name = ed.apply(cmd) || name; } catch (e) { console.warn('Пропущена команда', cmd, e); return false; }
+    const n = this.batch.added + this.batch.edited - before; if (!n) return false;
+    const { step } = this.batch, color = step && ed.part(step.oid, step.ids[0])?.color;
+    this.steps++; this.last = name || 'Деталь'; $('buildThought').textContent = ''; this.title();
+    $('buildSteps').append(el('li', {}, el('i', { class: 'dot', style: `background:${color || 'transparent'}` }), el('span', {}, cmd.op === 'edit' ? `Изменить: ${this.last}` : n > 1 && step ? `${this.last} × ${n}` : this.last)));
+    while ($('buildSteps').childElementCount > 6) $('buildSteps').firstChild.remove();
+    if (step?.ids.length) { ed.mark(step.ids, this.last); ed.track(step.oid); } else ed.unmark();
+    return true;
+  }
+  /** Завершает сборку: ставит модель на пол и записывает один шаг отмены. */
+  finish(complete) {
+    ed.endBatch(complete); $('build').classList.add('done');
+    $('buildNow').textContent = this.steps ? `${complete ? 'Готово' : 'Остановлено'}: ${plural(this.steps, 'шаг', 'шага', 'шагов')}` : 'Ничего не построено';
+    Assembly.hide = setTimeout(() => { $('build').hidden = true; }, this.steps ? 3500 : 0);
+  }
+}
+
 async function demo(name) {
   if (store.busy) return;
   $('log').querySelector('.hello')?.remove(); store.busy = new AbortController(); lock(true);
-  ed.startBatch(); let text = '';
-  for (const c of DEMOS[name]) { if (c.op === 'say') text = c.text; else ed.apply(structuredClone(c)); if (ed.batch.cur && c.op === 'object') ed.frameAll(); await new Promise(r => setTimeout(r, 45)); }
-  store.busy = null; lock(false); ed.endBatch(); hint();
+  const job = new Assembly(store.busy.signal); let text = '';
+  for (const c of DEMOS[name]) { if (c.op === 'say') text = c.text; else job.add(structuredClone(c)); }
+  await job.close(); store.busy = null; lock(false); job.finish(!job.signal.aborted); hint(); target();
   const ready = store.state.providers.some(p => p.ready);
   say(el('div', {}, text), el('small', {}, 'Встроенный пример'), !ready && el('div', { class: 'acts' }, el('button', { class: 'btn main', onclick: () => openKeys('gemini') }, 'Подключить ИИ')));
 }
@@ -331,18 +384,13 @@ async function run(text, selection = ed.selection) {
   const stop = store.busy = new AbortController(), t0 = Date.now();
   const status = el('span', {}, 'Отправка запроса'), box = say(status, el('div', { class: 'prog' }), el('small', {}, m.name || m.id));
   const prompt = buildPrompt({ text, objects: ed.objects, selection, history: store.history, limit: prov.scene_chars || 12000 });
-  let reply = '', last = '', thinking = false, error = null, finish = '';
-  lock(true); const batch = ed.startBatch();
-  const tick = setInterval(() => {
-    const s = Math.round((Date.now() - t0) / 1000), n = batch.added + batch.edited;
-    status.textContent = n ? `${last ? `Построение: ${last}` : 'Построение'} (${plural(n, 'деталь', 'детали', 'деталей')})` : thinking ? `Модель обдумывает форму, ${s} с` : s > 25 ? `Ожидание ответа, ${s} с. Бесплатные модели бывают медленными.` : `Ожидание ответа, ${s} с`;
-  }, 400);
-  const parser = new CommandStream(c => {
-    if (c.op === 'say') { reply = String(c.text || '').slice(0, 600); return; }
-    try { const first = !batch.fresh.size; last = ed.apply(c) || last; if (first && batch.fresh.size) ed.frameAll(); } catch (e) { console.warn('Пропущена команда', c, e); }
-  });
-  try { finish = await streamChat({ provider: m.provider, model: m.id, system: SYSTEM, prompt }, stop.signal, ev => { if (ev.t) parser.push(ev.t); else thinking = true; }); } catch (e) { if (e.name !== 'AbortError') error = e; }
-  parser.end(); clearInterval(tick); store.busy = null; lock(false); ed.endBatch(finish === 'stop' || finish === 'end_turn'); hint(); target();
+  let reply = '', error = null, finish = '';
+  lock(true); const job = new Assembly(stop.signal), { batch } = job; job.onstatus = s => { status.textContent = s; };
+  const parser = new CommandStream(c => { if (c.op === 'say') reply = String(c.text || '').slice(0, 600); else job.add(c); });
+  const filter = new ThoughtFilter(x => parser.push(x), x => job.think(x));
+  try { finish = await streamChat({ provider: m.provider, model: m.id, system: SYSTEM, prompt }, stop.signal, ev => { if (ev.t) filter.push(ev.t); else job.think(ev.r); }); } catch (e) { if (e.name !== 'AbortError') error = e; }
+  filter.push('', true); parser.end(); await job.close();
+  store.busy = null; lock(false); job.finish(!error && !stop.signal.aborted && finish !== 'length'); hint(); target();
   const n = batch.added + batch.edited, stopped = stop.signal.aborted, sec = Math.round((Date.now() - t0) / 1000);
   const again = label => el('button', { class: 'btn', onclick: () => { if (store.busy) return; if (n) { ed.undo(); store.history.pop(); } run(text, selection.filter(s => ed.target(s))); } }, label);
   const other = el('button', { class: 'btn', onclick: () => $('modelBtn').click() }, 'Сменить модель ИИ');

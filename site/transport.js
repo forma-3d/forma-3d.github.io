@@ -164,13 +164,19 @@ async function* sse(r) {
     }
   }
 }
+// Если модель не понимает настройки размышлений, повторяем запрос без них.
+async function callWithExtras(a, path, model, body, signal) {
+  const extras = Object.assign({}, ...Object.entries(a.p.extra || {}).filter(([k]) => model.startsWith(k)).map(([, v]) => v));
+  try { return await call(a, path, { ...body, ...extras }, signal); } catch (e) { if (!Object.keys(extras).length || ![400, 422].includes(e.status)) throw e; }
+  return call(a, path, body, signal);
+}
 export async function streamChat({ provider, model, system, prompt }, signal, on) {
   const a = access(provider), { p } = a; let reason = 'stop';
   const parts = async (r, step) => { try { for await (const ev of sse(r)) step(ev); } catch (e) { if (e.name === 'AbortError' || e instanceof UserError) throw e; throw new UserError('Связь с моделью оборвалась. Попробуйте ещё раз.', String(e.message)); } };
   if (p.kind === 'anthropic') {
-    const r = await call(a, '/messages', { model, max_tokens: p.max_tokens, stream: true, system, messages: [{ role: 'user', content: prompt }] }, signal);
+    const r = await callWithExtras(a, '/messages', model, { model, max_tokens: p.max_tokens, stream: true, system, messages: [{ role: 'user', content: prompt }] }, signal);
     await parts(r, ev => {
-      if (ev.type === 'content_block_delta') on(ev.delta?.type === 'text_delta' ? { t: ev.delta.text } : { r: 1 });
+      if (ev.type === 'content_block_delta') on(ev.delta?.type === 'text_delta' ? { t: ev.delta.text } : { r: ev.delta?.thinking || '' });
       else if (ev.type === 'message_delta') reason = { max_tokens: 'length', refusal: 'refusal' }[ev.delta?.stop_reason] || 'stop';
       else if (ev.type === 'error') throw explain(p, { overloaded_error: 529, rate_limit_error: 429 }[ev.error?.type] || 500, JSON.stringify(ev));
     });
@@ -178,12 +184,13 @@ export async function streamChat({ provider, model, system, prompt }, signal, on
   }
   const body = { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] };
   for (const f of ['max_tokens', 'max_completion_tokens']) if (p[f]) body[f] = p[f];
-  for (const [prefix, extra] of Object.entries(p.extra || {})) if (model.startsWith(prefix)) Object.assign(body, extra);
-  await parts(await call(a, '/chat/completions', body, signal), ev => {
+  await parts(await callWithExtras(a, '/chat/completions', model, body, signal), ev => {
     if (ev.error) throw explain(p, Number.isInteger(ev.error.code) ? ev.error.code : 500, JSON.stringify(ev));
     for (const c of ev.choices || []) {
       const d = c.delta || {};
-      if (d.content) on({ t: d.content }); else if (d.reasoning || d.reasoning_content || d.reasoning_details) on({ r: 1 });
+      const thought = d.reasoning || d.reasoning_content;
+      if (d.content) on(d.extra_content?.google?.thought ? { r: d.content } : { t: d.content });
+      else if (thought || d.reasoning_details) on({ r: typeof thought === 'string' ? thought : '' });
       reason = c.finish_reason || reason;
     }
   });

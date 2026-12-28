@@ -58,6 +58,9 @@ export class Editor extends EventTarget {
     g.addEventListener('objectChange', () => this.dispatchEvent(new Event('live')));
     g.addEventListener('dragging-changed', e => { this.orbit.enabled = !e.value; if (!e.value) this.readBack(); });
 
+    this.tag = document.createElement('div'); this.tag.className = 'tag'; this.tag.hidden = true; host.append(this.tag);
+    this.orbit.addEventListener('start', () => { this.follow = false; });
+
     this.bindPointer();
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
@@ -82,10 +85,14 @@ export class Editor extends EventTarget {
     if (!this.dirty) return;
     this.dirty = false;
     this.renderer.render(this.scene, this.camera);
+    if (this.tagAt) {
+      const v = this.tagAt.clone().project(this.camera);
+      this.tag.style.transform = `translate(${((v.x + 1) / 2 * this.host.clientWidth).toFixed(1)}px, ${((1 - v.y) / 2 * this.host.clientHeight).toFixed(1)}px) translate(-50%, calc(-100% - 8px))`;
+    }
   }
   tween(ms, step, end) {
     if (calm.matches || document.hidden) { step(1); end?.(); this.redraw(); return; }
-    this.tweens.add({ ms, step, end });
+    const t = { ms, step, end }; this.tweens.add(t); return t;
   }
   theme({ line, lineStrong, accent }) {
     this.accent = accent;
@@ -153,7 +160,7 @@ export class Editor extends EventTarget {
     mesh.castShadow = p.finish !== 'glass'; mesh.receiveShadow = true;
     this.place(mesh, p);
     this.nodes.get(o.id).add(mesh); this.nodes.set(p.id, mesh);
-    if (pop) { const s = mesh.scale.clone(); mesh.scale.multiplyScalar(0.01); this.tween(260, k => mesh.scale.copy(s).multiplyScalar(Math.max(0.01, k)), () => this.drawSelection()); }
+    if (pop) { const s = mesh.scale.clone(); mesh.scale.multiplyScalar(0.01); this.tween(380, k => mesh.scale.copy(s).multiplyScalar(Math.max(0.01, k)), () => this.drawSelection()); }
     this.redraw();
   }
   buildObject(o) {
@@ -179,9 +186,38 @@ export class Editor extends EventTarget {
   }
 
   // ---------- команды ИИ ----------
-  startBatch() { this.batch = { cur: null, fresh: new Map(), added: 0, edited: 0 }; return this.batch; }
+  /** Рамка и подпись вокруг деталей, которые строятся прямо сейчас. */
+  mark(ids, name) {
+    this.unmark();
+    const box = new THREE.Box3(), at = new THREE.Object3D();
+    for (const id of ids) {
+      const mesh = this.nodes.get(id), p = mesh && this.part(mesh.userData.oid, id); if (!p) continue;
+      this.place(at, p); mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox.clone().applyMatrix4(at.matrixWorld).applyMatrix4(mesh.parent.matrixWorld));
+    }
+    if (box.isEmpty()) return;
+    box.expandByScalar(0.015);
+    this.marker = new THREE.Box3Helper(box, this.accent); this.helpers.add(this.marker);
+    this.tagAt = new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y, (box.min.z + box.max.z) / 2);
+    this.tag.textContent = name; this.tag.hidden = false; this.redraw();
+  }
+  unmark() {
+    if (this.marker) { this.marker.removeFromParent(); this.marker.geometry.dispose(); this.marker.material.dispose(); this.marker = null; }
+    this.tagAt = null; this.tag.hidden = true; this.redraw();
+  }
+  /** Камера держит в кадре то, что строится, пока её не тронули мышкой. */
+  track(oid) {
+    if (!this.follow) return;
+    let box = this.bounds([oid]); if (box.isEmpty()) return;
+    box = box.expandByScalar(0.25);
+    if (this.trackBox && this.trackBox.containsBox(box)) return;
+    this.trackBox = this.trackBox ? this.trackBox.union(box) : box.clone();
+    this.fly(this.camera.position.clone().sub(this.orbit.target), this.trackBox.clone());
+  }
+  startBatch() { this.follow = true; this.trackBox = null; this.batch = { cur: null, fresh: new Map(), added: 0, edited: 0, step: null }; return this.batch; }
   apply(cmd) {
     const b = this.batch, op = cmd.op;
+    b.step = null;
     if (op === 'object') {
       const known = this.find(cmd.id);
       if (known) { b.cur = known; return this.apply({ ...cmd, op: 'edit', parts: undefined }); }
@@ -193,9 +229,10 @@ export class Editor extends EventTarget {
       const list = expandPart(cmd); if (!list.length) return null;
       let o = this.find(cmd.object) || b.cur;
       if (!o) { this.apply({ op: 'object', name: 'Объект' }); o = b.cur; }
+      b.step = { ids: [], oid: o.id };
       for (const p of list) {
         if (this.partCount >= MAX_PARTS) break;
-        p.id = this.id('p'); o.parts.push(p); this.buildPart(o, p, true); b.added++;
+        p.id = this.id('p'); o.parts.push(p); this.buildPart(o, p, true); b.added++; b.step.ids.push(p.id);
       }
       return cmd.name || null;
     } else if (op === 'edit' || op === 'update') {
@@ -205,21 +242,21 @@ export class Editor extends EventTarget {
         if (cmd.pos) o.pos = vec(cmd.pos, o.pos); if (cmd.rot) o.rot = vec(cmd.rot, o.rot);
         if (cmd.scale) o.scale = vec(cmd.scale, o.scale, 0.001, 500);
         if (cmd.color || cmd.finish) for (const p of o.parts) { Object.assign(p, cleanPart({ ...p, ...(cmd.color && { color: cmd.color }), ...(cmd.finish && { finish: cmd.finish }) })); this.buildPart(o, p); }
-        this.place(this.nodes.get(o.id), o); b.edited++; this.redraw(); return o.name;
+        this.place(this.nodes.get(o.id), o); b.edited++; b.step = { ids: o.parts.map(p => p.id), oid: o.id }; this.redraw(); return o.name;
       }
       const host = this.owner(cmd.id), p = host && this.part(host.id, cmd.id);
       if (!p) return null;
       const { op: _, id, mirror, repeat, ...fields } = cmd;
       const next = cleanPart({ ...p, ...fields }); if (!next) return null;
       for (const k of Object.keys(p)) if (k !== 'id') delete p[k];
-      Object.assign(p, next); this.buildPart(host, p); b.edited++; return p.name;
+      Object.assign(p, next); this.buildPart(host, p, true); b.edited++; b.step = { ids: [p.id], oid: host.id }; return p.name;
     } else if (op === 'delete' || op === 'remove') {
       if (this.remove([this.find(cmd.id) ? { oid: cmd.id } : { oid: this.owner(cmd.id)?.id, pid: cmd.id }])) b.edited++;
     }
     return null;
   }
   endBatch(complete = true) {
-    const b = this.batch; this.batch = null;
+    const b = this.batch; this.batch = null; this.unmark(); this.follow = false;
     for (const t of this.tweens) t.step(1);
     this.tweens.clear();
     for (const [o, placed] of b.fresh) {
@@ -406,7 +443,8 @@ export class Editor extends EventTarget {
     this.sun.position.copy(s.center).add(new THREE.Vector3(0.45, 1, 0.6).multiplyScalar(reach * 1.4)); this.sun.target.position.copy(s.center);
     Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 5 }); this.sun.shadow.camera.updateProjectionMatrix();
     const step = k => { this.camera.position.lerpVectors(p0, to, k); this.orbit.target.lerpVectors(t0, s.center, k); this.orbit.update(); };
-    instant ? (step(1), this.redraw()) : this.tween(420, step);
+    this.tweens.delete(this.flight);
+    if (instant) { step(1); this.redraw(); } else this.flight = this.tween(520, step);
   }
   frameAll(instant) { this.fly(new THREE.Vector3(0.62, 0.42, 1), undefined, instant); }
   reveal(oid) {

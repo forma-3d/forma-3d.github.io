@@ -281,13 +281,27 @@ def sse(resp):
             yield item
 
 
+def call_with_extras(p, base, key, path, model, body):
+    """Добавляет настройки размышлений. Если модель их не понимает, повторяет запрос без них."""
+    extras = {}
+    for prefix, extra in p.get("extra", {}).items():
+        if model.startswith(prefix):
+            extras.update(extra)
+    try:
+        return call(p, base, key, path, body | extras, 300)
+    except UserError as e:
+        if not extras or e.status not in (400, 422):
+            raise
+    return call(p, base, key, path, body, 300)
+
+
 def chat(pid, model, system, prompt):
-    """Генератор событий: t - текст, r - модель думает, d - конец."""
+    """Генератор событий: t - текст, r - размышления, d - конец."""
     p, base, key = access(pid)
     if p.get("kind") == "anthropic":
         body = {"model": model, "max_tokens": p["max_tokens"], "stream": True, "system": system,
                 "messages": [{"role": "user", "content": prompt}]}
-        resp = call(p, base, key, "/messages", body, 300)
+        resp = call_with_extras(p, base, key, "/messages", model, body)
         reason = ""
         with resp:
             for ev in sse(resp):
@@ -297,7 +311,7 @@ def chat(pid, model, system, prompt):
                     if d.get("type") == "text_delta":
                         yield {"t": d.get("text", "")}
                     else:
-                        yield {"r": 1}
+                        yield {"r": d.get("thinking") or ""}
                 elif kind == "message_delta":
                     reason = (ev.get("delta") or {}).get("stop_reason") or reason
                 elif kind == "error":
@@ -311,10 +325,7 @@ def chat(pid, model, system, prompt):
     for field in ("max_tokens", "max_completion_tokens"):
         if p.get(field):
             body[field] = p[field]
-    for prefix, extra in p.get("extra", {}).items():
-        if model.startswith(prefix):
-            body.update(extra)
-    resp = call(p, base, key, "/chat/completions", body, 300)
+    resp = call_with_extras(p, base, key, "/chat/completions", model, body)
     reason = "stop"
     with resp:
         for ev in sse(resp):
@@ -324,10 +335,12 @@ def chat(pid, model, system, prompt):
                 raise explain(p, code, json.dumps(ev))
             for ch in ev.get("choices") or []:
                 d = ch.get("delta") or {}
+                google = (d.get("extra_content") or {}).get("google") or {}
+                thought = d.get("reasoning") or d.get("reasoning_content")
                 if d.get("content"):
-                    yield {"t": d["content"]}
-                elif d.get("reasoning") or d.get("reasoning_content") or d.get("reasoning_details"):
-                    yield {"r": 1}
+                    yield {"r" if google.get("thought") else "t": d["content"]}
+                elif thought or d.get("reasoning_details"):
+                    yield {"r": thought if isinstance(thought, str) else ""}
                 reason = ch.get("finish_reason") or reason
     yield {"d": reason}
 

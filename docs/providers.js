@@ -30,6 +30,37 @@ export const PROVIDERS = [
    "gemini-3.1-flash-lite",
    "gemini-2.5-flash-lite"
   ],
+  "extra": {
+   "gemini-": {
+    "extra_body": {
+     "google": {
+      "thinking_config": {
+       "include_thoughts": true
+      }
+     }
+    }
+   },
+   "gemini-helium": {
+    "extra_body": {
+     "google": {
+      "thinking_config": {
+       "include_thoughts": true,
+       "thinking_level": "medium"
+      }
+     }
+    }
+   },
+   "gemini-4-hydrogen": {
+    "extra_body": {
+     "google": {
+      "thinking_config": {
+       "include_thoughts": true,
+       "thinking_level": "medium"
+      }
+     }
+    }
+   }
+  },
   "scene_chars": 24000
  },
  {
@@ -102,6 +133,14 @@ export const PROVIDERS = [
   "url": "https://platform.claude.com/settings/keys",
   "base": "https://api.anthropic.com/v1",
   "kind": "anthropic",
+  "extra": {
+   "claude-": {
+    "thinking": {
+     "type": "adaptive",
+     "display": "summarized"
+    }
+   }
+  },
   "best": [
    "claude-opus-5-6",
    "claude-sonnet-5-6",

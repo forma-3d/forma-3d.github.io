@@ -21,6 +21,12 @@ PROVIDERS = [
             "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
             "gemini-2.5-flash-lite",
         ],
+        # Просим присылать ход мыслей и думать не дольше, чем нужно.
+        "extra": {
+            "gemini-": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True}}}},
+            "gemini-helium": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True, "thinking_level": "medium"}}}},
+            "gemini-4-hydrogen": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True, "thinking_level": "medium"}}}},
+        },
         "scene_chars": 24000,
     },
     {
@@ -87,6 +93,7 @@ PROVIDERS = [
         "url": "https://platform.claude.com/settings/keys",
         "base": "https://api.anthropic.com/v1",
         "kind": "anthropic",
+        "extra": {"claude-": {"thinking": {"type": "adaptive", "display": "summarized"}}},
         "best": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
         "max_tokens": 32000,
         "scene_chars": 24000,

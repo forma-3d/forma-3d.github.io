@@ -122,3 +122,20 @@ export class CommandStream {
     if (o.op === 'object' && Array.isArray(o.parts)) o.parts.forEach(p => p && this.flat({ ...p, op: 'part' }));
   }
 }
+
+/** Отделяет размышления в тегах <think> или <thought> от самого ответа. */
+export class ThoughtFilter {
+  constructor(onText, onThought) { this.text = onText; this.thought = onThought; this.buf = ''; this.inside = false; }
+  push(chunk, last = false) {
+    this.buf += chunk;
+    for (;;) {
+      const m = (this.inside ? /<\/(?:think|thought)>/ : /<(?:think|thought)>/).exec(this.buf);
+      if (!m) break;
+      this.send(this.buf.slice(0, m.index)); this.buf = this.buf.slice(m.index + m[0].length); this.inside = !this.inside;
+    }
+    // Хвост вида «<thou» придерживаем: тег мог прийти не целиком.
+    const cut = last ? -1 : this.buf.search(/<\/?[a-z]{0,8}$/), keep = cut < 0 ? this.buf.length : cut;
+    this.send(this.buf.slice(0, keep)); this.buf = this.buf.slice(keep);
+  }
+  send(s) { if (s) (this.inside ? this.thought : this.text)(s); }
+}
