@@ -41,7 +41,8 @@ function access(id) {
   if (id === 'custom' ? !base : !key) throw new UserError(id === 'custom' ? 'Сначала укажите адрес модели.' : `Нет ключа для ${p.name}. Добавьте его в разделе «API-ключи».`, '', 401);
   return { p, key, base };
 }
-async function call({ p, key, base }, path, body, signal) {
+async function call(a, path, body, signal, retry = true) {
+  const { p, key, base } = a, t0 = Date.now();
   const headers = {};
   if (p.kind === 'anthropic') Object.assign(headers, { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
   else if (key) headers.Authorization = `Bearer ${key}`;
@@ -51,6 +52,10 @@ async function call({ p, key, base }, path, body, signal) {
     r = await fetch(base + path, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body), signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'strict-origin' });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
+    const sec = Math.round((Date.now() - t0) / 1000);
+    // Обрыв после долгого ожидания: модель думала, а соединение закрылось. Пробуем ещё один раз.
+    if (retry && sec >= 5) return call(a, path, body, signal, false);
+    if (sec >= 10) throw new UserError(`${p.name} не ответил за ${sec} с. Попробуйте ещё раз или возьмите модель побыстрее.`, String(e.message));
     throw new UserError(p.id === 'custom' ? `Модель не отвечает. Проверьте адрес и что она запущена. Она должна разрешать запросы с этого сайта: для Ollama запустите её с OLLAMA_ORIGINS=${location.origin}` : `Не получилось связаться с ${p.name}. Проверьте интернет и блокировщик рекламы.`, String(e.message));
   }
   if (!r.ok) throw explain(p, r.status, await r.text().catch(() => ''));

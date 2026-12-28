@@ -99,7 +99,22 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-opener = urllib.request.build_opener(NoRedirect)
+class KeepAliveConnection(http.client.HTTPSConnection):
+    """Пока модель думает, данных нет. Проверки связи не дают роутеру закрыть тихое соединение."""
+    def connect(self):
+        super().connect()
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, value in (("TCP_KEEPIDLE", 20), ("TCP_KEEPINTVL", 20), ("TCP_KEEPCNT", 6)):
+            if hasattr(socket, name):
+                self.sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), value)
+
+
+class KeepAliveHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(KeepAliveConnection, req, context=self._context)
+
+
+opener = urllib.request.build_opener(NoRedirect, KeepAliveHandler)
 
 
 class UserError(Exception):
@@ -141,7 +156,7 @@ def access(pid):
     return p, base, key
 
 
-def call(p, base, key, path, body=None, timeout=30):
+def call(p, base, key, path, body=None, timeout=30, retry=True):
     headers = {"User-Agent": UA, "Accept": "application/json"}
     if p.get("kind") == "anthropic":
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
@@ -154,6 +169,7 @@ def call(p, base, key, path, body=None, timeout=30):
         headers["Content-Type"] = "application/json"
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(base + path, data=data, headers=headers)
+    t0 = time.monotonic()
     try:
         return opener.open(req, timeout=timeout)
     except urllib.error.HTTPError as e:
@@ -163,9 +179,17 @@ def call(p, base, key, path, body=None, timeout=30):
             raw = ""
         raise explain(p, e.code, raw) from None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-        reason = str(getattr(e, "reason", e))
+        cause = getattr(e, "reason", e)
+        slow = isinstance(cause, TimeoutError)
+        if retry and not slow and p["id"] != "custom":
+            time.sleep(1)
+            return call(p, base, key, path, body, timeout, retry=False)
+        sec = round(time.monotonic() - t0)
+        reason = f"{type(cause).__name__}: {cause} (через {sec} с)"
         if p["id"] == "custom":
             raise UserError("Модель не отвечает. Проверьте, что программа с ней запущена и адрес верный.", reason) from None
+        if sec >= 10:
+            raise UserError(f"{p['name']} не ответил за {sec} с. Попробуйте ещё раз или возьмите модель побыстрее.", reason) from None
         raise UserError(f"Не получилось связаться с {p['name']}. Проверьте интернет.", reason) from None
     except ValueError as e:
         raise UserError("Ключ содержит недопустимые символы. Скопируйте его ещё раз.", str(e)[:0]) from None
@@ -359,6 +383,10 @@ def public_state():
             "welcomed": bool(st.get("welcomed"))}
 
 
+class WindowGone(Exception):
+    """Окно закрыло запрос: нажали «Стоп»."""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Forma"
     sys_version = ""
@@ -509,15 +537,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
         def emit(obj):
-            self.wfile.write(json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n")
-            self.wfile.flush()
+            try:
+                self.wfile.write(json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n")
+                self.wfile.flush()
+            except OSError:
+                raise WindowGone from None
 
         try:
             for ev in chat(b["provider"], str(b["model"]), str(b["system"]), str(b["prompt"])):
                 emit(ev)
         except UserError as e:
             emit({"e": e.text, "detail": e.detail})
-        except (BrokenPipeError, ConnectionResetError):
+        except WindowGone:
             pass  # нажали «Стоп»
         except (OSError, http.client.HTTPException, KeyError, TypeError, AttributeError) as e:
             emit({"e": "Связь с моделью оборвалась. Попробуйте ещё раз.", "detail": f"{type(e).__name__}: {e}"})
