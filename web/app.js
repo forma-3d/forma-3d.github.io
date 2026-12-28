@@ -393,18 +393,20 @@ async function run(text, selection = ed.selection) {
   const stop = store.busy = new AbortController(), t0 = Date.now();
   const status = el('span', {}, 'Отправка запроса'), box = say(status, el('div', { class: 'prog' }), el('small', {}, m.name || m.id));
   const prompt = buildPrompt({ text, objects: ed.objects, selection, history: store.history, limit: prov.scene_chars || 12000 });
-  let reply = '', error = null, finish = '';
+  let reply = '', error = null, finish = '', raw = '';
   lock(true); const job = new Assembly(stop.signal), { batch } = job; job.onstatus = s => { status.textContent = s; };
   const parser = new CommandStream(c => { if (c.op === 'say') reply = String(c.text || '').slice(0, 600); else job.add(c); });
   const filter = new ThoughtFilter(x => parser.push(x), x => job.think(x));
-  try { finish = await streamChat({ provider: m.provider, model: m.id, system: SYSTEM, prompt }, stop.signal, ev => { if (ev.t) filter.push(ev.t); else job.think(ev.r); }); } catch (e) { if (e.name !== 'AbortError') error = e; }
-  filter.push('', true); parser.end(); await job.close();
+  try { finish = await streamChat({ provider: m.provider, model: m.id, system: SYSTEM, prompt }, stop.signal, ev => { if (ev.t) { raw += ev.t; filter.push(ev.t); } else job.think(ev.r); }); } catch (e) { if (e.name !== 'AbortError') error = e; }
+  filter.push('', true); if (!error && !stop.signal.aborted && !reply && !job.steps && !job.queue.length && job.thought.includes('"op"')) parser.push(job.thought);
+  parser.end(); await job.close();
   store.busy = null; lock(false); job.finish(!error && !stop.signal.aborted && finish !== 'length'); hint(); target();
   const n = batch.added + batch.edited, stopped = stop.signal.aborted, sec = Math.round((Date.now() - t0) / 1000);
   const again = label => el('button', { class: 'btn', onclick: () => { if (store.busy) return; if (n) { ed.undo(); store.history.pop(); } run(text, selection.filter(s => ed.target(s))); } }, label);
   const other = el('button', { class: 'btn', onclick: () => $('modelBtn').click() }, 'Сменить модель ИИ');
   const put = (...k) => box.replaceChildren(...k.filter(Boolean));
-  const info = error?.detail && el('details', {}, el('summary', {}, 'Подробности'), error.detail);
+  const detail = error ? error.detail : !n && !stopped && !reply && `${m.id}, ${sec} с, завершение: ${finish || 'нет'}, размышлений: ${job.thought.length} зн., ответ: ${raw.trim().slice(0, 300) || 'пусто'}`;
+  const info = detail && el('details', {}, el('summary', {}, 'Подробности'), detail);
   if (n) {
     store.history.push({ text, say: reply });
     const cut = error ? `Не закончено: ${error.message}` : finish === 'length' ? 'Модель упёрлась в лимит длины. Напишите «доделай», и она продолжит.' : stopped ? 'Остановлено. То, что успело появиться, осталось.' : '';

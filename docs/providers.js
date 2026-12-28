@@ -39,26 +39,6 @@ export const PROVIDERS = [
       }
      }
     }
-   },
-   "gemini-helium": {
-    "extra_body": {
-     "google": {
-      "thinking_config": {
-       "include_thoughts": true,
-       "thinking_level": "medium"
-      }
-     }
-    }
-   },
-   "gemini-4-hydrogen": {
-    "extra_body": {
-     "google": {
-      "thinking_config": {
-       "include_thoughts": true,
-       "thinking_level": "medium"
-      }
-     }
-    }
    }
   },
   "scene_chars": 24000
@@ -84,7 +64,6 @@ export const PROVIDERS = [
   ],
   "free_models": ":free",
   "check": "/key",
-  "max_tokens": 32000,
   "scene_chars": 24000
  },
  {
@@ -122,7 +101,6 @@ export const PROVIDERS = [
   "url": "https://platform.openai.com/api-keys",
   "base": "https://api.openai.com/v1",
   "best": [],
-  "max_completion_tokens": 32000,
   "scene_chars": 24000
  },
  {
@@ -138,7 +116,8 @@ export const PROVIDERS = [
     "thinking": {
      "type": "adaptive",
      "display": "summarized"
-    }
+    },
+    "max_tokens": 64000
    }
   },
   "best": [
@@ -157,7 +136,6 @@ export const PROVIDERS = [
   "url": "https://platform.deepseek.com/api_keys",
   "base": "https://api.deepseek.com/v1",
   "best": [],
-  "max_tokens": 8192,
   "scene_chars": 24000
  },
  {
@@ -168,7 +146,6 @@ export const PROVIDERS = [
   "url": "https://console.x.ai",
   "base": "https://api.x.ai/v1",
   "best": [],
-  "max_completion_tokens": 32000,
   "scene_chars": 24000
  },
  {
@@ -182,7 +159,6 @@ export const PROVIDERS = [
    "mistral-large-latest",
    "mistral-medium-latest"
   ],
-  "max_tokens": 16000,
   "scene_chars": 24000
  },
  {

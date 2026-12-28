@@ -313,11 +313,11 @@ def call_with_extras(p, base, key, path, model, body):
         if model.startswith(prefix):
             extras.update(extra)
     try:
-        return call(p, base, key, path, body | extras, 300)
+        return call(p, base, key, path, body | extras, None)
     except UserError as e:
         if not extras or e.status not in (400, 422):
             raise
-    return call(p, base, key, path, body, 300)
+    return call(p, base, key, path, body, None)
 
 
 def chat(pid, model, system, prompt):

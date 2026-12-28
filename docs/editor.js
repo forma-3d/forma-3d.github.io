@@ -5,7 +5,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
-import { buildGeometry, buildMaterial, cleanPart, expandPart, toQuat, toDeg, vec, round, DEG } from './shapes.js';
+import { buildGeometry, buildMaterial, cleanPart, expandPart, toQuat, toDeg, vec, round, DEG } from './shapes.js?v=83847853';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const MAX_PARTS = 1500;

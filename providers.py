@@ -21,12 +21,8 @@ PROVIDERS = [
             "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
             "gemini-2.5-flash-lite",
         ],
-        # Просим присылать ход мыслей и думать не дольше, чем нужно.
-        "extra": {
-            "gemini-": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True}}}},
-            "gemini-helium": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True, "thinking_level": "medium"}}}},
-            "gemini-4-hydrogen": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True, "thinking_level": "medium"}}}},
-        },
+        # Просим присылать ход мыслей. Сколько думать, модель решает сама.
+        "extra": {"gemini-": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True}}}}},
         "scene_chars": 24000,
     },
     {
@@ -41,7 +37,6 @@ PROVIDERS = [
         "best": ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free", "openrouter/free"],
         "free_models": ":free",
         "check": "/key",
-        "max_tokens": 32000,
         "scene_chars": 24000,
     },
     {
@@ -57,6 +52,7 @@ PROVIDERS = [
         "free_models": "all",
         "check": "chat",
         "max_tokens": 16384,
+        "extra": {"": {"max_tokens": 65536}},  # если модель столько не умеет, запрос повторится с 16384
         "scene_chars": 24000,
     },
     {
@@ -70,6 +66,7 @@ PROVIDERS = [
         "base": "https://api.groq.com/openai/v1",
         "best": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
         "free_models": "all",
+        # Бесплатный тариф Groq даёт 8000 токенов в минуту вместе с запросом, больше он не примет.
         "max_completion_tokens": 4500,
         "extra": {"openai/gpt-oss": {"reasoning_effort": "low"}},
         "scene_chars": 2500,
@@ -82,7 +79,6 @@ PROVIDERS = [
         "url": "https://platform.openai.com/api-keys",
         "base": "https://api.openai.com/v1",
         "best": [],
-        "max_completion_tokens": 32000,
         "scene_chars": 24000,
     },
     {
@@ -93,7 +89,7 @@ PROVIDERS = [
         "url": "https://platform.claude.com/settings/keys",
         "base": "https://api.anthropic.com/v1",
         "kind": "anthropic",
-        "extra": {"claude-": {"thinking": {"type": "adaptive", "display": "summarized"}}},
+        "extra": {"claude-": {"thinking": {"type": "adaptive", "display": "summarized"}, "max_tokens": 64000}},
         "best": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
         "max_tokens": 32000,
         "scene_chars": 24000,
@@ -106,7 +102,6 @@ PROVIDERS = [
         "url": "https://platform.deepseek.com/api_keys",
         "base": "https://api.deepseek.com/v1",
         "best": [],
-        "max_tokens": 8192,
         "scene_chars": 24000,
     },
     {
@@ -117,7 +112,6 @@ PROVIDERS = [
         "url": "https://console.x.ai",
         "base": "https://api.x.ai/v1",
         "best": [],
-        "max_completion_tokens": 32000,
         "scene_chars": 24000,
     },
     {
@@ -128,7 +122,6 @@ PROVIDERS = [
         "url": "https://console.mistral.ai/api-keys",
         "base": "https://api.mistral.ai/v1",
         "best": ["mistral-large-latest", "mistral-medium-latest"],
-        "max_tokens": 16000,
         "scene_chars": 24000,
     },
     {

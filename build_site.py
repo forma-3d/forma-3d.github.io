@@ -42,5 +42,13 @@ head = f"""<meta http-equiv="Content-Security-Policy" content="{csp}">
 html = html.replace("<title>Forma</title>", head)
 html, n = re.subn(r'(id="keysLead">).*?</p>', r"\1Ключ даёт доступ к ИИ, достаточно одного. Он хранится только в этом браузере и отправляется только на выбранную платформу. На чужом компьютере ключ лучше не вводить.</p>", html)
 assert n == 1 and "%" + "NONCE" not in html and "TOKEN" not in html
+# Номер версии в адресах файлов: после обновления браузер не возьмёт старый файл из кэша.
+own = sorted(OUT.glob("*.js")) + [OUT / "style.css"]
+version = hashlib.sha256(b"".join(f.read_bytes() for f in own)).hexdigest()[:8]
+for f in own:
+    if f.suffix == ".js":
+        f.write_text(re.sub(r"(from '\./[\w-]+\.js)'", rf"\1?v={version}'", f.read_text("utf-8")), "utf-8")
+html, n = re.subn(r'="(\./(?:app\.js|style\.css))"', rf'="\1?v={version}"', html)
+assert n == 2
 (OUT / "index.html").write_text(html, "utf-8")
 print("Готово:", OUT)

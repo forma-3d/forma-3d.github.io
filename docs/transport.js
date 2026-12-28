@@ -1,6 +1,6 @@
 // Версия для сайта: сервера нет, браузер сам обращается к платформам ИИ.
 // Ключи и настройки лежат в localStorage, проекты в IndexedDB этого браузера.
-import { PROVIDERS, NOT_CHAT } from './providers.js';
+import { PROVIDERS, NOT_CHAT } from './providers.js?v=83847853';
 
 export const WEB = true;
 const BY_ID = new Map(PROVIDERS.map(p => [p.id, p]));
