@@ -1,12 +1,14 @@
 // Связывает чат, панели и 3D-окно.
 import { Editor } from './editor.js';
 import { SHAPES, FINISHES } from './shapes.js';
+import { Voice, voiceSupported } from './voice.js';
 import { SYSTEM, buildPrompt, CommandStream, ThoughtFilter } from './ai.js';
 import { WEB, api, streamChat } from './transport.js';
 import { DEMOS } from './demos.js';
 
 const $ = id => document.getElementById(id);
 const ICONS = {
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>',
   key: '<circle cx="8" cy="15" r="4.5"/><path d="m11.5 11.5 8-8M16 7l3 3M13.5 9.5l2 2"/>', down: '<path d="m6 9 6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3"/>', redo: '<path d="m16 5 4 4-4 4"/><path d="M20 9H10a5.5 5.5 0 0 0 0 11h3"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -55,6 +57,13 @@ ed.addEventListener('select', () => {
 });
 ed.addEventListener('live', () => { for (const i of document.querySelectorAll('.nums input')) i.value = readNum(i); });
 
+// ---------- голос ----------
+const voice = new Voice({
+  ontext: t => { const i = $('text'); i.value = t; i.scrollTop = i.scrollHeight; },
+  onstate: on => { const b = $('mic'); b.setAttribute('aria-pressed', on); b.title = on ? 'Закончить' : 'Ввод голосом'; b.setAttribute('aria-label', b.title); hint(); if (!on) $('text').focus(); },
+  onerror: t => toast(t),
+});
+
 // ---------- сообщения ----------
 let toastTimer;
 function toast(text, action, run) {
@@ -73,7 +82,7 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e =
 
 function hint() {
   const s = ed.selection;
-  $('hint').textContent = store.busy ? 'Идёт генерация. Камеру можно вращать.' : !ed.objects.length ? 'Опишите модель слева или добавьте готовую фигуру'
+  $('hint').textContent = voice.active ? 'Говорите. Нажмите на микрофон ещё раз, чтобы закончить.' : store.busy ? 'Идёт генерация. Камеру можно вращать.' : !ed.objects.length ? 'Опишите модель слева или добавьте готовую фигуру'
     : s.length > 1 ? 'Shift + щелчок: добавить к выбору'
     : s[0]?.pid ? 'Выбрана деталь. Перетаскивайте мышью. Delete: удалить'
     : s.length ? 'Перетаскивайте объект мышью. Двойной щелчок: выбрать отдельную деталь'
@@ -374,7 +383,7 @@ async function demo(name) {
 }
 function lock(on) {
   ed.locked = on; if (on) ed.gizmo.detach();
-  $('send').textContent = on ? 'Стоп' : 'Создать'; $('send').classList.toggle('main', !on); panel(); hint();
+  $('mic').disabled = on; $('send').textContent = on ? 'Стоп' : 'Создать'; $('send').classList.toggle('main', !on); panel(); hint();
 }
 
 async function run(text, selection = ed.selection) {
@@ -414,8 +423,12 @@ $('ask').addEventListener('submit', e => {
   const t = $('text').value.trim(); if (!t) return $('text').focus();
   if (!store.state.providers.some(p => p.ready)) return openKeys('gemini');
   if (!store.state.model) return $('modelBtn').click();
-  $('text').value = ''; run(t);
+  voice.cancel(); $('text').value = ''; run(t);
 });
+$('text').addEventListener('input', () => voice.cancel()); // начали печатать: голос больше не меняет текст
+$('mic').hidden = !voiceSupported();
+$('mic').addEventListener('click', () => { if (voice.active) voice.stop(); else voice.start($('text').value); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') voice.cancel(); });
 $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!store.busy) $('ask').requestSubmit(); } });
 
 // ---------- старт ----------

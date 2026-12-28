@@ -28,6 +28,7 @@ from providers import BY_ID, NOT_CHAT, PROVIDERS
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
+PORT = 47813
 HOME = Path.home()
 CONFIG = Path(os.environ.get("FORMA_CONFIG") or Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "forma")
 DATA = Path(os.environ.get("FORMA_DATA") or Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "forma" / "data")
@@ -666,7 +667,13 @@ def main():
             return
 
     DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    # Адрес постоянный, иначе Chrome спрашивал бы доступ к микрофону при каждом запуске.
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port or PORT), Handler)
+    except OSError:
+        if args.port:
+            raise
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     if args.no_window:
