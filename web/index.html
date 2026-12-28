@@ -39,6 +39,13 @@
       <textarea id="text" rows="3" aria-label="Описание модели"></textarea>
       <div class="row">
         <button type="button" class="model" id="modelBtn"><span id="modelName">Выбрать модель</span><i data-i="down"></i></button>
+        <select class="effort" id="effort" aria-label="Сколько модели думать" title="Сколько модели думать">
+          <option value="fast">Думать быстро</option>
+          <option value="normal">Думать обычно</option>
+          <option value="max">Думать максимально</option>
+        </select>
+      </div>
+      <div class="row end">
         <button type="button" class="ico mic" id="mic" aria-label="Ввод голосом" aria-pressed="false" title="Ввод голосом" hidden><i data-i="mic"></i></button>
         <button class="btn main" id="send">Создать</button>
       </div>

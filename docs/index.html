@@ -12,9 +12,9 @@
 <meta property="og:description" content="Простой 3D-редактор в браузере: опишите предмет словами, и ИИ построит модель. Работает с бесплатными API-ключами.">
 <meta property="og:url" content="https://forma-3d.github.io/">
 <link rel="icon" href="./icon.svg">
-<link rel="stylesheet" href="./style.css?v=83847853">
+<link rel="stylesheet" href="./style.css?v=e1789257">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
-<script type="module" src="./app.js?v=83847853"></script>
+<script type="module" src="./app.js?v=e1789257"></script>
 </head>
 <body>
 <header class="top">
@@ -45,6 +45,13 @@
       <textarea id="text" rows="3" aria-label="Описание модели"></textarea>
       <div class="row">
         <button type="button" class="model" id="modelBtn"><span id="modelName">Выбрать модель</span><i data-i="down"></i></button>
+        <select class="effort" id="effort" aria-label="Сколько модели думать" title="Сколько модели думать">
+          <option value="fast">Думать быстро</option>
+          <option value="normal">Думать обычно</option>
+          <option value="max">Думать максимально</option>
+        </select>
+      </div>
+      <div class="row end">
         <button type="button" class="ico mic" id="mic" aria-label="Ввод голосом" aria-pressed="false" title="Ввод голосом" hidden><i data-i="mic"></i></button>
         <button class="btn main" id="send">Создать</button>
       </div>

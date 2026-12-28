@@ -41,6 +41,62 @@ export const PROVIDERS = [
     }
    }
   },
+  "effort": {
+   "fast": [
+    {
+     "extra_body": {
+      "google": {
+       "thinking_config": {
+        "include_thoughts": true,
+        "thinking_level": "low"
+       }
+      }
+     }
+    },
+    {
+     "extra_body": {
+      "google": {
+       "thinking_config": {
+        "include_thoughts": true,
+        "thinking_budget": 1024
+       }
+      }
+     }
+    }
+   ],
+   "max": [
+    {
+     "extra_body": {
+      "google": {
+       "thinking_config": {
+        "include_thoughts": true,
+        "thinking_level": "xhigh"
+       }
+      }
+     }
+    },
+    {
+     "extra_body": {
+      "google": {
+       "thinking_config": {
+        "include_thoughts": true,
+        "thinking_level": "high"
+       }
+      }
+     }
+    },
+    {
+     "extra_body": {
+      "google": {
+       "thinking_config": {
+        "include_thoughts": true,
+        "thinking_budget": 24576
+       }
+      }
+     }
+    }
+   ]
+  },
   "scene_chars": 24000
  },
  {
@@ -64,6 +120,32 @@ export const PROVIDERS = [
   ],
   "free_models": ":free",
   "check": "/key",
+  "effort": {
+   "fast": [
+    {
+     "reasoning": {
+      "effort": "low"
+     }
+    }
+   ],
+   "max": [
+    {
+     "reasoning": {
+      "effort": "max"
+     }
+    },
+    {
+     "reasoning": {
+      "effort": "xhigh"
+     }
+    },
+    {
+     "reasoning": {
+      "effort": "high"
+     }
+    }
+   ]
+  },
   "scene_chars": 24000
  },
  {
@@ -91,6 +173,18 @@ export const PROVIDERS = [
     "reasoning_effort": "low"
    }
   },
+  "effort": {
+   "fast": [
+    {
+     "reasoning_effort": "low"
+    }
+   ],
+   "max": [
+    {
+     "reasoning_effort": "high"
+    }
+   ]
+  },
   "scene_chars": 2500
  },
  {
@@ -101,6 +195,21 @@ export const PROVIDERS = [
   "url": "https://platform.openai.com/api-keys",
   "base": "https://api.openai.com/v1",
   "best": [],
+  "effort": {
+   "fast": [
+    {
+     "reasoning_effort": "low"
+    }
+   ],
+   "max": [
+    {
+     "reasoning_effort": "xhigh"
+    },
+    {
+     "reasoning_effort": "high"
+    }
+   ]
+  },
   "scene_chars": 24000
  },
  {
@@ -126,6 +235,27 @@ export const PROVIDERS = [
    "claude-haiku-5-5"
   ],
   "max_tokens": 32000,
+  "effort": {
+   "fast": [
+    {
+     "output_config": {
+      "effort": "low"
+     }
+    }
+   ],
+   "max": [
+    {
+     "output_config": {
+      "effort": "max"
+     }
+    },
+    {
+     "output_config": {
+      "effort": "high"
+     }
+    }
+   ]
+  },
   "scene_chars": 24000
  },
  {
@@ -136,6 +266,18 @@ export const PROVIDERS = [
   "url": "https://platform.deepseek.com/api_keys",
   "base": "https://api.deepseek.com/v1",
   "best": [],
+  "effort": {
+   "fast": [
+    {
+     "reasoning_effort": "low"
+    }
+   ],
+   "max": [
+    {
+     "reasoning_effort": "max"
+    }
+   ]
+  },
   "scene_chars": 24000
  },
  {
@@ -146,6 +288,21 @@ export const PROVIDERS = [
   "url": "https://console.x.ai",
   "base": "https://api.x.ai/v1",
   "best": [],
+  "effort": {
+   "fast": [
+    {
+     "reasoning_effort": "low"
+    }
+   ],
+   "max": [
+    {
+     "reasoning_effort": "xhigh"
+    },
+    {
+     "reasoning_effort": "high"
+    }
+   ]
+  },
   "scene_chars": 24000
  },
  {
@@ -159,6 +316,18 @@ export const PROVIDERS = [
    "mistral-large-latest",
    "mistral-medium-latest"
   ],
+  "effort": {
+   "fast": [
+    {
+     "reasoning_effort": "none"
+    }
+   ],
+   "max": [
+    {
+     "reasoning_effort": "high"
+    }
+   ]
+  },
   "scene_chars": 24000
  },
  {
@@ -170,6 +339,21 @@ export const PROVIDERS = [
   "base": "",
   "best": [],
   "free_models": "all",
+  "effort": {
+   "fast": [
+    {
+     "reasoning_effort": "low"
+    }
+   ],
+   "max": [
+    {
+     "reasoning_effort": "max"
+    },
+    {
+     "reasoning_effort": "high"
+    }
+   ]
+  },
   "scene_chars": 12000
  }
 ];

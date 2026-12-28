@@ -274,7 +274,8 @@ function openKeys(id) { const ready = store.state.providers.some(p => p.ready); 
 $('keysBtn').onclick = () => openKeys();
 
 // ---------- модели ----------
-function modelLabel() { const m = store.state.model; $('modelName').textContent = m ? m.name || m.id : 'Выбрать модель'; $('modelBtn').title = m ? `${store.state.providers.find(p => p.id === m.provider)?.name}: ${m.id}` : ''; }
+function modelLabel() { const m = store.state.model; $('effort').value = store.state.effort || 'normal'; $('modelName').textContent = m ? m.name || m.id : 'Выбрать модель'; $('modelBtn').title = m ? `${store.state.providers.find(p => p.id === m.provider)?.name}: ${m.id}` : ''; }
+$('effort').addEventListener('change', e => { store.state.effort = e.target.value; api('settings', { effort: e.target.value }).catch(x => toast(x.message)); });
 async function choose(provider, m) { store.state.model = { provider, id: m.id, name: m.name, free: m.free }; modelLabel(); await api('settings', { model: store.state.model }); }
 async function modelsView() {
   const ready = store.state.providers.filter(p => p.ready), box = $('modelList');
@@ -393,11 +394,11 @@ async function run(text, selection = ed.selection) {
   const stop = store.busy = new AbortController(), t0 = Date.now();
   const status = el('span', {}, 'Отправка запроса'), box = say(status, el('div', { class: 'prog' }), el('small', {}, m.name || m.id));
   const prompt = buildPrompt({ text, objects: ed.objects, selection, history: store.history, limit: prov.scene_chars || 12000 });
-  let reply = '', error = null, finish = '', raw = '';
+  let reply = '', error = null, finish = '', raw = '', untuned = false;
   lock(true); const job = new Assembly(stop.signal), { batch } = job; job.onstatus = s => { status.textContent = s; };
   const parser = new CommandStream(c => { if (c.op === 'say') reply = String(c.text || '').slice(0, 600); else job.add(c); });
   const filter = new ThoughtFilter(x => parser.push(x), x => job.think(x));
-  try { finish = await streamChat({ provider: m.provider, model: m.id, system: SYSTEM, prompt }, stop.signal, ev => { if (ev.t) { raw += ev.t; filter.push(ev.t); } else job.think(ev.r); }); } catch (e) { if (e.name !== 'AbortError') error = e; }
+  try { finish = await streamChat({ provider: m.provider, model: m.id, system: SYSTEM, prompt, effort: store.state.effort }, stop.signal, ev => { if (ev.x) untuned = true; else if (ev.t) { raw += ev.t; filter.push(ev.t); } else job.think(ev.r); }); } catch (e) { if (e.name !== 'AbortError') error = e; }
   filter.push('', true); if (!error && !stop.signal.aborted && !reply && !job.steps && !job.queue.length && job.thought.includes('"op"')) parser.push(job.thought);
   parser.end(); await job.close();
   store.busy = null; lock(false); job.finish(!error && !stop.signal.aborted && finish !== 'length'); hint(); target();
@@ -410,7 +411,7 @@ async function run(text, selection = ed.selection) {
   if (n) {
     store.history.push({ text, say: reply });
     const cut = error ? `Не закончено: ${error.message}` : finish === 'length' ? 'Модель упёрлась в лимит длины. Напишите «доделай», и она продолжит.' : stopped ? 'Остановлено. То, что успело появиться, осталось.' : '';
-    put(el('div', {}, reply || (stopped || error ? 'Построена только часть модели.' : 'Готово!')), cut && el('small', {}, cut), info,
+    put(el('div', {}, reply || (stopped || error ? 'Построена только часть модели.' : 'Готово!')), cut && el('small', {}, cut), untuned && el('small', {}, 'У этой модели глубину размышлений изменить нельзя, она думала как обычно.'), info,
       el('small', {}, `${plural(n, 'деталь', 'детали', 'деталей')}, ${sec} с, ${m.name || m.id}`), el('div', { class: 'acts' }, again('Ещё вариант'), el('button', { class: 'btn', onclick: () => !store.busy && ed.undo() }, 'Отменить')));
   } else if (stopped) put(el('small', {}, 'Остановлено'));
   else if (error || !reply) {

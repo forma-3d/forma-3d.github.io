@@ -100,7 +100,7 @@ async function listModels(id) {
 
 const publicState = () => {
   const keys = read('keys'), st = read('settings');
-  return { model: st.model, custom_url: st.custom_url || '', providers: PROVIDERS.map(p => {
+  return { model: st.model, effort: st.effort || 'normal', custom_url: st.custom_url || '', providers: PROVIDERS.map(p => {
     const k = keys[p.id] || '';
     return { ...p, ready: p.id === 'custom' ? !!st.custom_url : !!k, masked: k.length > 12 ? '••••' + k.slice(-4) : k ? '••••' : '' };
   }) };
@@ -169,17 +169,20 @@ async function* sse(r) {
     }
   }
 }
-// Если модель не понимает настройки размышлений, повторяем запрос без них.
-async function callWithExtras(a, path, model, body, signal) {
+// Настройки размышлений, которые платформа не понимает, убираем по одному. Возвращает [ответ, удалось ли выставить глубину].
+async function askModel(a, path, model, body, effort, signal) {
   const extras = Object.assign({}, ...Object.entries(a.p.extra || {}).filter(([k]) => model.startsWith(k)).map(([, v]) => v));
-  try { return await call(a, path, { ...body, ...extras }, signal); } catch (e) { if (!Object.keys(extras).length || ![400, 422].includes(e.status)) throw e; }
-  return call(a, path, body, signal);
+  const levels = a.p.effort?.[effort] || [], tries = [...levels.map(l => ({ ...body, ...extras, ...l })), ...(Object.keys(extras).length ? [{ ...body, ...extras }] : []), body];
+  for (let i = 0; ; i++) {
+    try { return [await call(a, path, tries[i], signal), !levels.length || i < levels.length]; } catch (e) { if (i === tries.length - 1 || ![400, 422].includes(e.status) || e.message.startsWith('Ключ')) throw e; }
+  }
 }
-export async function streamChat({ provider, model, system, prompt }, signal, on) {
+export async function streamChat({ provider, model, system, prompt, effort }, signal, on) {
   const a = access(provider), { p } = a; let reason = 'stop';
   const parts = async (r, step) => { try { for await (const ev of sse(r)) step(ev); } catch (e) { if (e.name === 'AbortError' || e instanceof UserError) throw e; throw new UserError('Связь с моделью оборвалась. Попробуйте ещё раз.', String(e.message)); } };
   if (p.kind === 'anthropic') {
-    const r = await callWithExtras(a, '/messages', model, { model, max_tokens: p.max_tokens, stream: true, system, messages: [{ role: 'user', content: prompt }] }, signal);
+    const [r, tuned] = await askModel(a, '/messages', model, { model, max_tokens: p.max_tokens, stream: true, system, messages: [{ role: 'user', content: prompt }] }, effort, signal);
+    if (!tuned) on({ x: 1 });
     await parts(r, ev => {
       if (ev.type === 'content_block_delta') on(ev.delta?.type === 'text_delta' ? { t: ev.delta.text } : { r: ev.delta?.thinking || '' });
       else if (ev.type === 'message_delta') reason = { max_tokens: 'length', refusal: 'refusal' }[ev.delta?.stop_reason] || 'stop';
@@ -189,7 +192,9 @@ export async function streamChat({ provider, model, system, prompt }, signal, on
   }
   const body = { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] };
   for (const f of ['max_tokens', 'max_completion_tokens']) if (p[f]) body[f] = p[f];
-  await parts(await callWithExtras(a, '/chat/completions', model, body, signal), ev => {
+  const [r, tuned] = await askModel(a, '/chat/completions', model, body, effort, signal);
+  if (!tuned) on({ x: 1 });
+  await parts(r, ev => {
     if (ev.error) throw explain(p, Number.isInteger(ev.error.code) ? ev.error.code : 500, JSON.stringify(ev));
     for (const c of ev.choices || []) {
       const d = c.delta || {};

@@ -306,27 +306,32 @@ def sse(resp):
             yield item
 
 
-def call_with_extras(p, base, key, path, model, body):
-    """Добавляет настройки размышлений. Если модель их не понимает, повторяет запрос без них."""
+def ask_model(p, base, key, path, model, body, effort):
+    """Отправляет запрос с настройками размышлений. Что платформа не понимает, убирает по одному.
+    Возвращает (ответ, удалось ли выставить глубину размышлений)."""
     extras = {}
     for prefix, extra in p.get("extra", {}).items():
         if model.startswith(prefix):
             extras.update(extra)
-    try:
-        return call(p, base, key, path, body | extras, None)
-    except UserError as e:
-        if not extras or e.status not in (400, 422):
-            raise
-    return call(p, base, key, path, body, None)
+    levels = p.get("effort", {}).get(effort, [])
+    tries = [body | extras | level for level in levels] + ([body | extras] if extras else []) + [body]
+    for i, attempt in enumerate(tries):
+        try:
+            return call(p, base, key, path, attempt, None), not levels or i < len(levels)
+        except UserError as e:
+            if attempt is tries[-1] or e.status not in (400, 422) or e.text.startswith("Ключ"):
+                raise
 
 
-def chat(pid, model, system, prompt):
-    """Генератор событий: t - текст, r - размышления, d - конец."""
+def chat(pid, model, system, prompt, effort=""):
+    """Генератор событий: t - текст, r - размышления, x - глубина размышлений не меняется, d - конец."""
     p, base, key = access(pid)
     if p.get("kind") == "anthropic":
         body = {"model": model, "max_tokens": p["max_tokens"], "stream": True, "system": system,
                 "messages": [{"role": "user", "content": prompt}]}
-        resp = call_with_extras(p, base, key, "/messages", model, body)
+        resp, tuned = ask_model(p, base, key, "/messages", model, body, effort)
+        if not tuned:
+            yield {"x": 1}
         reason = ""
         with resp:
             for ev in sse(resp):
@@ -350,7 +355,9 @@ def chat(pid, model, system, prompt):
     for field in ("max_tokens", "max_completion_tokens"):
         if p.get(field):
             body[field] = p[field]
-    resp = call_with_extras(p, base, key, "/chat/completions", model, body)
+    resp, tuned = ask_model(p, base, key, "/chat/completions", model, body, effort)
+    if not tuned:
+        yield {"x": 1}
     reason = "stop"
     with resp:
         for ev in sse(resp):
@@ -380,7 +387,7 @@ def public_state():
         ready = bool(st.get("custom_url")) if p["id"] == "custom" else bool(k)
         items.append({f: p.get(f) for f in ("id", "name", "free", "note", "steps", "caveat", "url", "best", "scene_chars")}
                      | {"ready": ready, "masked": f"••••{k[-4:]}" if len(k) > 12 else ("••••" if k else "")})
-    return {"providers": items, "model": st.get("model"), "custom_url": st.get("custom_url", ""),
+    return {"providers": items, "model": st.get("model"), "effort": st.get("effort") or "normal", "custom_url": st.get("custom_url", ""),
             "welcomed": bool(st.get("welcomed"))}
 
 
@@ -474,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_settings(self, b):
         with store_lock:
             st = settings()
-            for k in ("model", "welcomed"):
+            for k in ("model", "effort", "welcomed"):
                 if k in b:
                     st[k] = b[k]
             write_json(CONFIG / "settings.json", st)
@@ -545,7 +552,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WindowGone from None
 
         try:
-            for ev in chat(b["provider"], str(b["model"]), str(b["system"]), str(b["prompt"])):
+            for ev in chat(b["provider"], str(b["model"]), str(b["system"]), str(b["prompt"]), str(b.get("effort", ""))):
                 emit(ev)
         except UserError as e:
             emit({"e": e.text, "detail": e.detail})

@@ -5,6 +5,17 @@
 #        "local" - модель крутится на вашем компьютере
 # free_models: "all", список id или суффикс вида ":free"
 
+# effort: как попросить модель думать быстрее или глубже. Варианты пробуются по порядку,
+# пока платформа не примет один из них. Не приняла ни одного: модель думает как обычно.
+
+def _levels(*names):
+    return [{"reasoning_effort": n} for n in names]
+
+
+def _gemini(**config):
+    return {"extra_body": {"google": {"thinking_config": {"include_thoughts": True, **config}}}}
+
+
 PROVIDERS = [
     {
         "id": "gemini",
@@ -22,7 +33,11 @@ PROVIDERS = [
             "gemini-2.5-flash-lite",
         ],
         # Просим присылать ход мыслей. Сколько думать, модель решает сама.
-        "extra": {"gemini-": {"extra_body": {"google": {"thinking_config": {"include_thoughts": True}}}}},
+        "extra": {"gemini-": _gemini()},
+        "effort": {
+            "fast": [_gemini(thinking_level="low"), _gemini(thinking_budget=1024)],
+            "max": [_gemini(thinking_level="xhigh"), _gemini(thinking_level="high"), _gemini(thinking_budget=24576)],
+        },
         "scene_chars": 24000,
     },
     {
@@ -37,6 +52,8 @@ PROVIDERS = [
         "best": ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free", "openrouter/free"],
         "free_models": ":free",
         "check": "/key",
+        "effort": {"fast": [{"reasoning": {"effort": "low"}}],
+                   "max": [{"reasoning": {"effort": e}} for e in ("max", "xhigh", "high")]},
         "scene_chars": 24000,
     },
     {
@@ -53,6 +70,7 @@ PROVIDERS = [
         "check": "chat",
         "max_tokens": 16384,
         "extra": {"": {"max_tokens": 65536}},  # если модель столько не умеет, запрос повторится с 16384
+        "effort": {"fast": _levels("low"), "max": _levels("high")},
         "scene_chars": 24000,
     },
     {
@@ -69,6 +87,7 @@ PROVIDERS = [
         # Бесплатный тариф Groq даёт 8000 токенов в минуту вместе с запросом, больше он не примет.
         "max_completion_tokens": 4500,
         "extra": {"openai/gpt-oss": {"reasoning_effort": "low"}},
+        "effort": {"fast": _levels("low"), "max": _levels("high")},
         "scene_chars": 2500,
     },
     {
@@ -79,6 +98,7 @@ PROVIDERS = [
         "url": "https://platform.openai.com/api-keys",
         "base": "https://api.openai.com/v1",
         "best": [],
+        "effort": {"fast": _levels("low"), "max": _levels("xhigh", "high")},
         "scene_chars": 24000,
     },
     {
@@ -92,6 +112,8 @@ PROVIDERS = [
         "extra": {"claude-": {"thinking": {"type": "adaptive", "display": "summarized"}, "max_tokens": 64000}},
         "best": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
         "max_tokens": 32000,
+        "effort": {"fast": [{"output_config": {"effort": "low"}}],
+                   "max": [{"output_config": {"effort": e}} for e in ("max", "high")]},
         "scene_chars": 24000,
     },
     {
@@ -102,6 +124,7 @@ PROVIDERS = [
         "url": "https://platform.deepseek.com/api_keys",
         "base": "https://api.deepseek.com/v1",
         "best": [],
+        "effort": {"fast": _levels("low"), "max": _levels("max")},
         "scene_chars": 24000,
     },
     {
@@ -112,6 +135,7 @@ PROVIDERS = [
         "url": "https://console.x.ai",
         "base": "https://api.x.ai/v1",
         "best": [],
+        "effort": {"fast": _levels("low"), "max": _levels("xhigh", "high")},
         "scene_chars": 24000,
     },
     {
@@ -122,6 +146,7 @@ PROVIDERS = [
         "url": "https://console.mistral.ai/api-keys",
         "base": "https://api.mistral.ai/v1",
         "best": ["mistral-large-latest", "mistral-medium-latest"],
+        "effort": {"fast": _levels("none"), "max": _levels("high")},
         "scene_chars": 24000,
     },
     {
@@ -133,6 +158,7 @@ PROVIDERS = [
         "base": "",
         "best": [],
         "free_models": "all",
+        "effort": {"fast": _levels("low"), "max": _levels("max", "high")},
         "scene_chars": 12000,
     },
 ]
