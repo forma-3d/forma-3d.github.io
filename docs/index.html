@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-DMUMbakyPffSnql8XgUOiWKLXyTzINB6e9E0l4EGHiI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<title>Forma: 3D-модели по описанию</title>
+<meta name="description" content="Простой 3D-редактор в браузере: опишите предмет словами, и ИИ построит модель. Работает с бесплатными API-ключами.">
+<link rel="canonical" href="https://forma-3d.github.io/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Forma: 3D-модели по описанию">
+<meta property="og:description" content="Простой 3D-редактор в браузере: опишите предмет словами, и ИИ построит модель. Работает с бесплатными API-ключами.">
+<meta property="og:url" content="https://forma-3d.github.io/">
+<link rel="icon" href="./icon.svg">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1><img src="./icon.svg" alt="" width="20" height="20">Forma</h1>
+  <button class="btn flat" id="projectsBtn">Проекты</button>
+  <div class="menuwrap">
+    <button class="btn flat" id="saveBtn" aria-expanded="false" aria-controls="saveMenu">Сохранить<i data-i="down"></i></button>
+    <div class="pop list" id="saveMenu" hidden>
+      <button data-save="project"><b>Проект</b><span>Ctrl+S</span></button>
+      <hr>
+      <button data-save="glb"><b>3D-модель</b><span>GLB, для Blender и игр</span></button>
+      <button data-save="stl"><b>Для 3D-печати</b><span>STL</span></button>
+      <button data-save="png"><b>Изображение</b><span>PNG</span></button>
+    </div>
+  </div>
+  <span class="sep"></span>
+  <button class="ico" id="undo" title="Отменить (Ctrl+Z)" aria-label="Отменить"><i data-i="undo"></i></button>
+  <button class="ico" id="redo" title="Повторить (Ctrl+Shift+Z)" aria-label="Повторить"><i data-i="redo"></i></button>
+  <span class="grow"></span>
+  <button class="btn flat" id="keysBtn"><i data-i="key"></i>API-ключи</button>
+</header>
+
+<aside class="chat" aria-label="Генерация">
+  <div class="log" id="log" aria-live="polite"></div>
+  <form id="ask">
+    <div class="target" id="target" hidden></div>
+    <div class="composer">
+      <textarea id="text" rows="3" aria-label="Описание модели"></textarea>
+      <div class="row">
+        <button type="button" class="model" id="modelBtn"><span id="modelName">Выбрать модель</span><i data-i="down"></i></button>
+        <button class="btn main" id="send">Создать</button>
+      </div>
+    </div>
+  </form>
+</aside>
+
+<main class="stage" id="stage">
+  <div class="tools">
+    <div class="menuwrap">
+      <button class="btn flat" id="addBtn" aria-expanded="false" aria-controls="shapes"><i data-i="plus"></i>Добавить</button>
+      <div class="pop shapes" id="shapes" hidden></div>
+    </div>
+    <span class="sep"></span>
+    <div class="seg" role="group" aria-label="Инструмент">
+      <button data-mode="translate" title="Перемещение (1)"><i data-i="move"></i>Переместить</button>
+      <button data-mode="rotate" title="Вращение (2)"><i data-i="rotate"></i>Повернуть</button>
+      <button data-mode="scale" title="Масштаб (3)"><i data-i="scale"></i>Масштаб</button>
+    </div>
+    <button class="btn flat toggle" id="snap" aria-pressed="false" title="Двигать с шагом 0,25 и поворачивать по 15°"><i data-i="magnet"></i>Привязка</button>
+    <span class="grow"></span>
+    <div class="seg plain" role="group" aria-label="Вид">
+      <button data-view="all" title="Показать всё (F)">Всё</button><button data-view="front">Спереди</button><button data-view="side">Сбоку</button><button data-view="top">Сверху</button>
+    </div>
+  </div>
+  <div class="view" id="view"></div>
+  <div class="toast" id="toast" role="status" hidden></div>
+</main>
+
+<aside class="side" id="panel" aria-label="Объекты и свойства"></aside>
+
+<footer class="status"><span id="hint"></span><span id="stats"></span></footer>
+
+<dialog id="keys" aria-labelledby="keysTitle"><div class="sheet">
+  <header><h2 id="keysTitle">API-ключи</h2><button class="ico" data-close aria-label="Закрыть"><i data-i="x"></i></button></header>
+  <p class="lead" id="keysLead">Ключ даёт доступ к ИИ, достаточно одного. Он хранится только в этом браузере и отправляется только на выбранную платформу. На чужом компьютере ключ лучше не вводить.</p>
+  <div id="providers"></div>
+</div></dialog>
+
+<dialog id="models" aria-labelledby="modelsTitle"><div class="sheet">
+  <header><h2 id="modelsTitle">Модель ИИ</h2><button class="ico" data-close aria-label="Закрыть"><i data-i="x"></i></button></header>
+  <div class="filters"><input type="search" id="modelSearch" placeholder="Поиск" aria-label="Поиск модели"><label><input type="checkbox" id="paid">Показывать платные</label></div>
+  <div id="modelList" class="modellist"></div>
+</div></dialog>
+
+<dialog id="projects" aria-labelledby="projTitle"><div class="sheet">
+  <header><h2 id="projTitle">Проекты</h2><button class="ico" data-close aria-label="Закрыть"><i data-i="x"></i></button></header>
+  <button class="btn" id="newProject"><i data-i="plus"></i>Новая сцена</button>
+  <div id="projectList" class="cards"></div>
+</div></dialog>
+
+<dialog id="confirm" aria-labelledby="confirmTitle"><form method="dialog" class="sheet">
+  <h2 id="confirmTitle"></h2><p id="confirmText"></p>
+  <input id="confirmInput" class="field" hidden maxlength="60" autocomplete="off">
+  <div class="row end"><button class="btn" value="no" formnovalidate>Отмена</button><button class="btn main" value="yes" id="confirmYes"></button></div>
+</form></dialog>
+</body>
+</html>
